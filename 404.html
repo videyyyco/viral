@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Video</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%;background:#000;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  body{display:flex;align-items:center;justify-content:center;overflow:hidden}
+
+  .wrap{position:relative;width:100%;max-width:960px;aspect-ratio:16/9;background:#000}
+  @supports not (aspect-ratio:16/9){.wrap{height:56.25vw;max-height:100vh}}
+  video{position:absolute;inset:0;width:100%;height:100%;display:block;background:#000;object-fit:contain}
+
+  .overlay{
+    position:absolute;inset:0;display:none;flex-direction:column;
+    align-items:center;justify-content:center;gap:16px;padding:20px;
+    background:rgba(0,0,0,.8);text-align:center;cursor:pointer;
+    user-select:none;-webkit-tap-highlight-color:transparent
+  }
+  .overlay.show{display:flex}
+  .play-icon{
+    width:78px;height:78px;border-radius:50%;
+    background:rgba(255,255,255,.15);border:2px solid #fff;
+    display:flex;align-items:center;justify-content:center
+  }
+  .play-icon::after{
+    content:"";margin-left:6px;
+    border-left:22px solid #fff;border-top:13px solid transparent;border-bottom:13px solid transparent
+  }
+  .overlay-text{font-size:18px;font-weight:600}
+
+  .spinner{
+    position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;
+    border:4px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;
+    animation:spin .9s linear infinite;display:none;pointer-events:none
+  }
+  .spinner.show{display:block}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  .status{
+    position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;
+    gap:14px;padding:24px;text-align:center;color:#bbb;font-size:15px;line-height:1.5
+  }
+  .status.show{display:flex}
+  .btn{
+    padding:10px 22px;border:1px solid #fff;border-radius:8px;background:transparent;
+    color:#fff;font-size:15px;font-weight:600;cursor:pointer
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap" id="wrap">
+  <video id="player" playsinline preload="auto">
+    <source type="video/mp4">
+  </video>
+
+  <div class="spinner" id="spinner" aria-hidden="true"></div>
+
+  <div class="overlay show" id="startGate" role="button" tabindex="0" aria-label="Putar video">
+    <div class="play-icon"></div>
+    <div class="overlay-text">Klik untuk memutar</div>
+  </div>
+
+  <div class="overlay" id="pauseGate" role="button" tabindex="0" aria-label="Lanjutkan video">
+    <div class="play-icon"></div>
+    <div class="overlay-text">Klik untuk melanjutkan</div>
+  </div>
+
+  <div class="status" id="status">
+    <div id="statusText"></div>
+    <button class="btn" id="retryBtn" type="button">Coba lagi</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // Direct link
+  var LINKS = {
+    start: "https://xn.hampersmusaeus.com/iQQkvp8AoOgM2Cy/149642",
+    at15:  "https://auctionr.org/4/6049f284fc3f97e0cfef2a9c59621902",
+    at30:  "https://wundeeer.com/2083082"
+  };
+
+  var CDN = "https://cdn.videy.co/";
+  var ID_PATTERN = /^[A-Za-z0-9_-]{4,64}$/;
+  var MAX_AUTO_RETRY = 2;
+
+  var video = document.getElementById("player");
+  var source = video.querySelector("source");
+  var spinner = document.getElementById("spinner");
+  var startGate = document.getElementById("startGate");
+  var pauseGate = document.getElementById("pauseGate");
+  var statusEl = document.getElementById("status");
+  var statusText = document.getElementById("statusText");
+  var retryBtn = document.getElementById("retryBtn");
+
+  var startDone = false;
+  var shown15 = false;
+  var shown30 = false;
+  var pendingLink = null;
+  var retries = 0;
+
+  // ID diambil dari segmen terakhir URL, misalnya /viral/ABC123 atau /ABC123.
+  // ?id=ABC123 juga didukung untuk pengujian.
+  function getVideoId() {
+    var candidate = new URLSearchParams(location.search).get("id");
+
+    if (!candidate) {
+      var segs = location.pathname.split("/").filter(Boolean);
+      candidate = segs.length ? segs[segs.length - 1] : "";
+    }
+
+    try { candidate = decodeURIComponent(candidate); } catch (e) { return ""; }
+    candidate = candidate.replace(/\.mp4$/i, "");
+    return ID_PATTERN.test(candidate) ? candidate : "";
+  }
+
+  var videoId = getVideoId();
+
+  function hideAllGates() {
+    startGate.classList.remove("show");
+    pauseGate.classList.remove("show");
+  }
+
+  function showStatus(msg, canRetry) {
+    spinner.classList.remove("show");
+    hideAllGates();
+    statusText.textContent = msg;
+    retryBtn.style.display = canRetry ? "" : "none";
+    statusEl.classList.add("show");
+  }
+
+  function loadVideo() {
+    source.src = CDN + encodeURIComponent(videoId) + ".mp4";
+    video.load();
+    spinner.classList.add("show");
+  }
+
+  if (!videoId) {
+    showStatus("Video tidak ditemukan. Pastikan alamatnya berisi ID video, misalnya /viral/ABC123.", false);
+  } else {
+    loadVideo();
+  }
+
+  video.addEventListener("loadeddata", function () {
+    spinner.classList.remove("show");
+    retries = 0;
+  });
+
+  video.addEventListener("waiting", function () {
+    spinner.classList.add("show");
+  });
+  video.addEventListener("playing", function () {
+    spinner.classList.remove("show");
+    video.setAttribute("controls", "");
+  });
+
+  video.addEventListener("error", function () {
+    if (retries < MAX_AUTO_RETRY) {
+      retries++;
+      setTimeout(loadVideo, 1000 * retries);
+    } else {
+      showStatus("Video gagal dimuat. Periksa koneksi lalu coba lagi.", true);
+    }
+  });
+
+  retryBtn.addEventListener("click", function (e) {
+    e.stopPropagation();
+    retries = 0;
+    statusEl.classList.remove("show");
+    loadVideo();
+  });
+
+  function openTab(url) {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
+  function activate(gate, action) {
+    gate.addEventListener("click", action);
+    gate.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        action();
+      }
+    });
+  }
+
+  // Klik pertama: buka direct link awal lalu putar video
+  activate(startGate, function () {
+    if (!videoId) return;
+    if (!startDone) {
+      startDone = true;
+      openTab(LINKS.start);
+    }
+    startGate.classList.remove("show");
+    video.play().catch(function () {});
+  });
+
+  // Gate detik 15 dan 30: buka direct link lalu lanjut
+  activate(pauseGate, function () {
+    if (pendingLink) {
+      openTab(pendingLink);
+      pendingLink = null;
+    }
+    pauseGate.classList.remove("show");
+    video.play().catch(function () {});
+  });
+
+  function showPauseGate(link) {
+    pendingLink = link;
+    video.pause();
+    pauseGate.classList.add("show");
+  }
+
+  video.addEventListener("timeupdate", function () {
+    var t = video.currentTime;
+    if (!shown15 && t >= 15) {
+      shown15 = true;
+      showPauseGate(LINKS.at15);
+    } else if (!shown30 && t >= 30) {
+      shown30 = true;
+      showPauseGate(LINKS.at30);
+    }
+  });
+})();
+</script>
+
+</body>
+</html>
